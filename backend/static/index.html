@@ -1,0 +1,1191 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Llama 3 AI Coding Assistant</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            ide: {
+              bg: '#0d1117',
+              surface: '#161b22',
+              border: '#30363d',
+              accent: '#21262d',
+              text: '#c9d1d9',
+              muted: '#8b949e',
+              code: '#11151c'
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <!-- Marked for Markdown parsing -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <!-- Prism.js for syntax highlighting -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/plugins/autoloader/prism-autoloader.min.js"></script>
+  <!-- Lucide icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    /* Custom scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0d1117; }
+    ::-webkit-scrollbar-thumb { background: #30363d; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #484f58; }
+
+    /* Markdown prose styles */
+    .prose-code pre {
+      margin: 0 !important;
+      border-radius: 0 0 0.5rem 0.5rem !important;
+      background: #11151c !important;
+      font-size: 0.875rem !important;
+      padding: 1rem !important;
+    }
+    .prose-content p { margin-bottom: 0.75rem; line-height: 1.6; }
+    .prose-content ul { list-style-type: disc; padding-left: 1.25rem; margin-bottom: 0.75rem; }
+    .prose-content ol { list-style-type: decimal; padding-left: 1.25rem; margin-bottom: 0.75rem; }
+    .prose-content h1, .prose-content h2, .prose-content h3 { font-weight: 600; margin-top: 1rem; margin-bottom: 0.5rem; color: #f0f6fc; }
+    .prose-content code:not(pre code) {
+      background: #21262d;
+      color: #79c0ff;
+      padding: 0.15rem 0.35rem;
+      border-radius: 0.25rem;
+      font-size: 0.85em;
+    }
+    /* Typing cursor */
+    .typing-cursor::after {
+      content: '▋';
+      animation: blink 1s step-start infinite;
+      color: #58a6ff;
+    }
+    @keyframes blink { 50% { opacity: 0; } }
+  </style>
+</head>
+<body class="bg-ide-bg text-ide-text min-h-screen flex flex-col font-sans antialiased">
+
+  <!-- Top Navbar -->
+  <header class="h-14 border-b border-ide-border bg-ide-surface px-4 flex items-center justify-between select-none">
+    <div class="flex items-center space-x-3">
+      <div class="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+        <i data-lucide="terminal" class="w-4 h-4"></i>
+      </div>
+      <div>
+        <h1 class="text-sm font-bold text-white flex items-center gap-2">
+          AI Coding Agent
+          <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Local Ollama</span>
+        </h1>
+      </div>
+    </div>
+
+    <!-- Center controls: Model selector & Persona mode -->
+    <div class="flex items-center space-x-3">
+      <!-- Mode Badge Selector -->
+      <div class="flex items-center bg-ide-accent border border-ide-border rounded-lg p-0.5 text-xs">
+        <button id="mode-general" onclick="setMode('general')" class="px-2.5 py-1 rounded-md font-medium transition bg-emerald-600 text-white">General</button>
+        <button id="mode-bug_finder" onclick="setMode('bug_finder')" class="px-2.5 py-1 rounded-md font-medium text-ide-muted hover:text-white transition">Bug Hunter</button>
+        <button id="mode-refactor" onclick="setMode('refactor')" class="px-2.5 py-1 rounded-md font-medium text-ide-muted hover:text-white transition">Refactor</button>
+        <button id="mode-tests" onclick="setMode('tests')" class="px-2.5 py-1 rounded-md font-medium text-ide-muted hover:text-white transition">Tests</button>
+        <button id="mode-explainer" onclick="setMode('explainer')" class="px-2.5 py-1 rounded-md font-medium text-ide-muted hover:text-white transition">Explainer</button>
+      </div>
+
+      <!-- Prominent Model Selector Button -->
+      <button onclick="openModelModal()" class="flex items-center space-x-2 bg-ide-accent hover:bg-ide-border border border-emerald-500/50 hover:border-emerald-400 rounded-lg px-3 py-1.5 text-xs text-white transition shadow-sm group">
+        <i data-lucide="cpu" class="w-3.5 h-3.5 text-emerald-400 group-hover:scale-110 transition"></i>
+        <span class="text-ide-muted text-[11px]">Model:</span>
+        <span id="active-model-badge" class="font-semibold text-emerald-300 font-mono">llama3.2:latest</span>
+        <i data-lucide="chevron-down" class="w-3 h-3 text-ide-muted group-hover:text-white transition"></i>
+      </button>
+    </div>
+
+    <!-- Right status & actions -->
+    <div class="flex items-center space-x-3">
+      <!-- Ollama Status Indicator -->
+      <div id="status-badge" class="flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-ide-accent border border-ide-border cursor-pointer hover:border-ide-muted transition" onclick="checkHealth()" title="Click to refresh status">
+        <span class="w-2 h-2 rounded-full bg-yellow-400 animate-pulse" id="status-dot"></span>
+        <span id="status-text" class="text-ide-muted">Checking Ollama...</span>
+      </div>
+
+      <button onclick="openModelModal()" class="px-2 py-1 text-xs text-emerald-400 hover:text-white rounded-md hover:bg-ide-accent border border-ide-border transition flex items-center gap-1" title="Model Management">
+        <i data-lucide="layers" class="w-3.5 h-3.5"></i>
+        <span>Models</span>
+      </button>
+
+      <button onclick="clearChat()" class="p-1.5 text-ide-muted hover:text-white rounded-md hover:bg-ide-accent transition" title="New Chat Session">
+        <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- Warning Banner if Ollama is offline or has issues -->
+  <div id="alert-banner" class="hidden bg-amber-500/10 border-b border-amber-500/30 px-4 py-2.5 text-xs text-amber-200 flex items-center justify-between">
+    <div class="flex items-center gap-2">
+      <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-400 shrink-0"></i>
+      <span id="alert-message">Ollama is not running. Please open your terminal and start Ollama: <code class="bg-black/30 px-1 py-0.5 rounded font-mono">ollama serve</code></span>
+    </div>
+    <button onclick="document.getElementById('alert-banner').classList.add('hidden')" class="text-amber-400 hover:text-white ml-2">
+      <i data-lucide="x" class="w-4 h-4"></i>
+    </button>
+  </div>
+
+  <!-- Main Chat Area -->
+  <main class="flex-1 flex overflow-hidden">
+    <!-- Messages Scrollable Container -->
+    <div id="chat-container" class="flex-1 overflow-y-auto px-4 py-6 space-y-6 max-w-5xl mx-auto w-full">
+      <!-- Welcome Hero Message -->
+      <div id="welcome-banner" class="border border-ide-border bg-ide-surface/80 rounded-xl p-6 text-center space-y-4 my-8">
+        <div class="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 mx-auto flex items-center justify-center">
+          <i data-lucide="sparkles" class="w-6 h-6"></i>
+        </div>
+        <div>
+          <h2 class="text-lg font-bold text-white">Your Local AI Coding Assistant</h2>
+          <p class="text-sm text-ide-muted max-w-lg mx-auto mt-1">
+            Running 100% privately on your machine via Ollama. Current model: <span class="text-emerald-400 font-mono font-semibold" id="hero-model-name">llama3.2:latest</span>
+          </p>
+        </div>
+
+        <!-- Quick Model Switch Banner -->
+        <div class="bg-ide-accent/70 border border-ide-border rounded-lg p-3 max-w-xl mx-auto text-xs flex items-center justify-between">
+          <div class="flex items-center gap-2 text-left">
+            <i data-lucide="cpu" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+            <div>
+              <div class="font-semibold text-white">Want better coding results?</div>
+              <div class="text-[11px] text-ide-muted">Switch models or install Qwen 2.5 Coder in 1 click</div>
+            </div>
+          </div>
+          <button onclick="openModelModal()" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded font-medium text-xs transition">
+            Choose Model
+          </button>
+        </div>
+
+        <!-- Quick Action Cards -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 max-w-3xl mx-auto pt-2 text-left">
+          <button onclick="triggerQuickAction('review')" class="p-3 rounded-lg bg-ide-accent border border-ide-border hover:border-emerald-500/50 hover:bg-emerald-500/5 transition text-left group">
+            <i data-lucide="search-code" class="w-4 h-4 text-emerald-400 mb-1.5"></i>
+            <div class="text-xs font-semibold text-white group-hover:text-emerald-300">Code Review</div>
+            <div class="text-[11px] text-ide-muted">Audit code for issues</div>
+          </button>
+          <button onclick="triggerQuickAction('test')" class="p-3 rounded-lg bg-ide-accent border border-ide-border hover:border-emerald-500/50 hover:bg-emerald-500/5 transition text-left group">
+            <i data-lucide="check-check" class="w-4 h-4 text-blue-400 mb-1.5"></i>
+            <div class="text-xs font-semibold text-white group-hover:text-blue-300">Generate Tests</div>
+            <div class="text-[11px] text-ide-muted">Unit & edge case tests</div>
+          </button>
+          <button onclick="triggerQuickAction('optimize')" class="p-3 rounded-lg bg-ide-accent border border-ide-border hover:border-emerald-500/50 hover:bg-emerald-500/5 transition text-left group">
+            <i data-lucide="zap" class="w-4 h-4 text-amber-400 mb-1.5"></i>
+            <div class="text-xs font-semibold text-white group-hover:text-amber-300">Optimize / Refactor</div>
+            <div class="text-[11px] text-ide-muted">Clean code & performance</div>
+          </button>
+          <button onclick="triggerQuickAction('explain')" class="p-3 rounded-lg bg-ide-accent border border-ide-border hover:border-emerald-500/50 hover:bg-emerald-500/5 transition text-left group">
+            <i data-lucide="book-open" class="w-4 h-4 text-purple-400 mb-1.5"></i>
+            <div class="text-xs font-semibold text-white group-hover:text-purple-300">Explain Logic</div>
+            <div class="text-[11px] text-ide-muted">Step-by-step breakdown</div>
+          </button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Code Snippet Drawer / Modal (Collapsible) -->
+  <div id="code-drawer" class="hidden border-t border-ide-border bg-ide-surface p-4 max-w-5xl mx-auto w-full">
+    <div class="flex items-center justify-between mb-2">
+      <div class="flex items-center gap-2">
+        <i data-lucide="file-code" class="w-4 h-4 text-emerald-400"></i>
+        <span class="text-xs font-semibold text-white">Attach Code Snippet / File Content</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <select id="code-lang" class="bg-ide-accent border border-ide-border text-xs rounded px-2 py-1 text-white">
+          <option value="python">Python</option>
+          <option value="javascript">JavaScript / TypeScript</option>
+          <option value="html">HTML / CSS</option>
+          <option value="bash">Bash / Shell</option>
+          <option value="sql">SQL</option>
+          <option value="json">JSON</option>
+          <option value="rust">Rust</option>
+          <option value="go">Go</option>
+          <option value="cpp">C++</option>
+        </select>
+        <button onclick="toggleCodeDrawer()" class="text-ide-muted hover:text-white p-1">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+    <textarea id="drawer-code-input" rows="5" placeholder="Paste your code or file content here..." class="w-full bg-ide-bg border border-ide-border rounded-lg p-3 text-xs font-mono text-ide-text focus:outline-none focus:border-emerald-500"></textarea>
+  </div>
+
+  <!-- Bottom Input Bar -->
+  <footer class="border-t border-ide-border bg-ide-surface p-4">
+    <div class="max-w-5xl mx-auto">
+      <form id="chat-form" onsubmit="handleSendMessage(event)" class="relative flex flex-col bg-ide-bg border border-ide-border focus-within:border-emerald-500/80 rounded-xl shadow-lg transition">
+        
+        <textarea
+          id="prompt-input"
+          rows="2"
+          placeholder="Ask a coding question, describe a feature, or paste an error stack trace... (Shift+Enter for newline, Enter to send)"
+          class="w-full bg-transparent px-4 pt-3 pb-10 text-sm text-ide-text placeholder-ide-muted focus:outline-none resize-none font-sans"
+        ></textarea>
+
+        <!-- Input bottom toolbar -->
+        <div class="absolute bottom-2 left-3 right-3 flex items-center justify-between pointer-events-none">
+          <div class="flex items-center space-x-2 pointer-events-auto">
+            <button type="button" onclick="toggleCodeDrawer()" class="px-2 py-1 rounded bg-ide-accent hover:bg-ide-border border border-ide-border text-[11px] font-mono text-ide-muted hover:text-white flex items-center gap-1 transition">
+              <i data-lucide="code" class="w-3 h-3 text-emerald-400"></i>
+              <span>Attach Code</span>
+            </button>
+            <span id="attached-indicator" class="hidden text-[10px] text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/30">Code snippet attached</span>
+
+            <!-- Inline Model Switcher Button -->
+            <button type="button" onclick="openModelModal()" class="px-2 py-1 rounded bg-ide-accent/80 hover:bg-ide-border border border-ide-border text-[11px] text-emerald-400 hover:text-white flex items-center gap-1 transition" title="Change active AI model">
+              <i data-lucide="cpu" class="w-3 h-3 text-emerald-400"></i>
+              <span id="input-model-tag" class="font-mono">llama3.2:latest</span>
+              <i data-lucide="chevrons-up-down" class="w-2.5 h-2.5 text-ide-muted"></i>
+            </button>
+
+            <!-- Inference Settings Popover Trigger -->
+            <div class="relative">
+              <button type="button" id="settings-toggle-btn" onclick="toggleSettingsPopover(event)" class="px-2 py-1 rounded bg-ide-accent/80 hover:bg-ide-border border border-ide-border text-[11px] text-ide-muted hover:text-white flex items-center gap-1 transition" title="Context window & sampling settings">
+                <i data-lucide="sliders-horizontal" class="w-3 h-3 text-blue-400"></i>
+                <span id="settings-summary-tag" class="font-mono">8k ctx • 0.2T</span>
+              </button>
+
+              <!-- Popover Panel -->
+              <div id="settings-popover" class="hidden absolute bottom-9 left-0 w-72 bg-ide-surface border border-ide-border rounded-xl shadow-2xl p-4 z-40 space-y-3.5 text-xs">
+                <div class="flex items-center justify-between border-b border-ide-border pb-2">
+                  <span class="font-semibold text-white flex items-center gap-1.5">
+                    <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-blue-400"></i>
+                    Inference Settings
+                  </span>
+                  <button type="button" onclick="closeSettingsPopover()" class="text-ide-muted hover:text-white">
+                    <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
+
+                <div>
+                  <label class="block text-[11px] text-ide-muted mb-1">Context Window (<code class="text-blue-300">num_ctx</code>)</label>
+                  <select id="setting-num-ctx" onchange="updateInferenceSettings()" class="w-full bg-ide-bg border border-ide-border rounded-lg px-2.5 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-emerald-500">
+                    <option value="2048">2,048 tokens (Fastest)</option>
+                    <option value="4096">4,096 tokens</option>
+                    <option value="8192" selected>8,192 tokens (Recommended)</option>
+                    <option value="16384">16,384 tokens (Large Files)</option>
+                    <option value="32768">32,768 tokens (Max Context)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <div class="flex items-center justify-between mb-1">
+                    <label class="text-[11px] text-ide-muted">Temperature</label>
+                    <span id="setting-temp-val" class="font-mono text-emerald-400 font-semibold">0.2</span>
+                  </div>
+                  <input id="setting-temperature" type="range" min="0" max="1" step="0.1" value="0.2" oninput="updateInferenceSettings()" class="w-full accent-emerald-500 cursor-pointer">
+                  <div class="flex justify-between text-[10px] text-ide-muted mt-0.5">
+                    <span>0.0 Precise</span>
+                    <span>1.0 Creative</span>
+                  </div>
+                </div>
+
+                <label class="flex items-center justify-between cursor-pointer pt-1 border-t border-ide-border">
+                  <div>
+                    <div class="text-white font-medium">Concise Mode</div>
+                    <div class="text-[10px] text-ide-muted">Shorter responses, less filler</div>
+                  </div>
+                  <input id="setting-concise" type="checkbox" onchange="updateInferenceSettings()" class="w-4 h-4 accent-emerald-500 rounded cursor-pointer">
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center space-x-2 pointer-events-auto">
+            <button
+              id="stop-btn"
+              type="button"
+              onclick="stopStreaming()"
+              class="hidden px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-medium text-white items-center gap-1.5 transition"
+            >
+              <i data-lucide="square" class="w-3 h-3 fill-white"></i>
+              Stop
+            </button>
+
+            <button
+              id="send-btn"
+              type="submit"
+              class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white flex items-center gap-1.5 shadow transition"
+            >
+              <span>Send</span>
+              <i data-lucide="send" class="w-3 h-3"></i>
+            </button>
+          </div>
+        </div>
+      </form>
+
+      <div class="flex items-center justify-between text-[11px] text-ide-muted px-2 pt-2">
+        <span id="active-mode-label">Mode: General Software Engineer</span>
+        <div class="flex items-center gap-2">
+          <span>Active: <strong id="footer-model-name" class="text-white font-mono">llama3.2:latest</strong></span>
+          <span>•</span>
+          <button onclick="openModelModal()" class="text-emerald-400 hover:underline">Change Model</button>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Model Management Modal -->
+  <div id="model-modal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-ide-surface border border-ide-border rounded-2xl w-full max-w-2xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      
+      <!-- Modal Header -->
+      <div class="px-6 py-4 border-b border-ide-border flex items-center justify-between bg-ide-accent/40">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+            <i data-lucide="cpu" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-bold text-white">Select AI Model</h3>
+            <p class="text-[11px] text-ide-muted">Choose an installed local model or download specialized coding models</p>
+          </div>
+        </div>
+        <button onclick="closeModelModal()" class="p-1.5 text-ide-muted hover:text-white rounded-lg hover:bg-ide-accent transition">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Modal Body (Scrollable) -->
+      <div class="p-6 overflow-y-auto space-y-6 flex-1">
+        
+        <!-- Section: Installed Models -->
+        <div>
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-1.5">
+              <i data-lucide="hard-drive" class="w-3.5 h-3.5 text-emerald-400"></i>
+              Installed Models On Your Mac
+            </span>
+            <span id="installed-count" class="text-[11px] text-ide-muted bg-ide-accent px-2 py-0.5 rounded-full border border-ide-border">1 model</span>
+          </div>
+
+          <div id="installed-models-list" class="space-y-2">
+            <!-- Dynamically populated -->
+          </div>
+        </div>
+
+        <!-- Section: Recommended Models for Coding on 16GB Mac -->
+        <div>
+          <div class="mb-3">
+            <span class="text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-1.5">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-400"></i>
+              Recommended Coding Models for 16GB M4 Mac
+            </span>
+            <p class="text-[11px] text-ide-muted mt-0.5">Tested for maximum speed and coding intelligence on Apple Silicon</p>
+          </div>
+
+          <div class="grid grid-cols-1 gap-2.5">
+            
+            <!-- Qwen 2.5 Coder 7B -->
+            <div class="p-3.5 rounded-xl border border-ide-border bg-ide-accent/50 hover:border-emerald-500/40 transition flex items-center justify-between">
+              <div class="space-y-1">
+                <div class="flex items-center gap-2">
+                  <span class="font-mono text-xs font-bold text-white">qwen2.5-coder:7b</span>
+                  <span class="text-[10px] bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 px-1.5 py-0.2 rounded font-semibold">#1 Top Coding Pick</span>
+                </div>
+                <p class="text-[11px] text-ide-muted">Specialized code generation & bug fixing. ~4.7 GB download (~5.2 GB RAM).</p>
+              </div>
+              <div id="action-qwen2.5-coder:7b">
+                <button onclick="pullModel('qwen2.5-coder:7b')" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-medium flex items-center gap-1.5 transition">
+                  <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                  <span>Download</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- DeepSeek-R1 8B -->
+            <div class="p-3.5 rounded-xl border border-ide-border bg-ide-accent/50 hover:border-blue-500/40 transition flex items-center justify-between">
+              <div class="space-y-1">
+                <div class="flex items-center gap-2">
+                  <span class="font-mono text-xs font-bold text-white">deepseek-r1:8b</span>
+                  <span class="text-[10px] bg-blue-500/10 text-blue-300 border border-blue-500/30 px-1.5 py-0.2 rounded font-semibold">Deep Reasoning</span>
+                </div>
+                <p class="text-[11px] text-ide-muted">Step-by-step thinking for tough algorithms & architecture. ~4.9 GB download.</p>
+              </div>
+              <div id="action-deepseek-r1:8b">
+                <button onclick="pullModel('deepseek-r1:8b')" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-medium flex items-center gap-1.5 transition">
+                  <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                  <span>Download</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Llama 3.1 8B -->
+            <div class="p-3.5 rounded-xl border border-ide-border bg-ide-accent/50 hover:border-purple-500/40 transition flex items-center justify-between">
+              <div class="space-y-1">
+                <div class="flex items-center gap-2">
+                  <span class="font-mono text-xs font-bold text-white">llama3.1:8b</span>
+                  <span class="text-[10px] bg-purple-500/10 text-purple-300 border border-purple-500/30 px-1.5 py-0.2 rounded font-semibold">128k Context</span>
+                </div>
+                <p class="text-[11px] text-ide-muted">Meta's flagship 8B model. Balanced reasoning & coding. ~4.7 GB download.</p>
+              </div>
+              <div id="action-llama3.1:8b">
+                <button onclick="pullModel('llama3.1:8b')" class="px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white rounded-lg text-xs font-medium flex items-center gap-1.5 transition">
+                  <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                  <span>Download</span>
+                </button>
+              </div>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- Section: Download Custom Ollama Model -->
+        <div class="border-t border-ide-border pt-4">
+          <label class="block text-xs font-semibold text-white mb-1.5">Download Any Other Ollama Model</label>
+          <div class="flex gap-2">
+            <input id="custom-model-input" type="text" placeholder="e.g. codellama:7b, gemma2:9b, phi3:medium" class="flex-1 bg-ide-bg border border-ide-border rounded-lg px-3 py-1.5 text-xs text-white placeholder-ide-muted focus:outline-none focus:border-emerald-500 font-mono">
+            <button onclick="pullCustomModel()" class="px-3 py-1.5 bg-ide-accent hover:bg-ide-border border border-ide-border text-white text-xs rounded-lg font-medium transition flex items-center gap-1">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>
+              <span>Download</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Download Progress Container -->
+        <div id="download-progress-box" class="hidden p-3.5 rounded-xl border border-emerald-500/40 bg-emerald-500/5 space-y-2">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-semibold text-white flex items-center gap-2">
+              <i data-lucide="loader-2" class="w-3.5 h-3.5 text-emerald-400 animate-spin"></i>
+              <span id="download-model-name">Downloading model...</span>
+            </span>
+            <span id="download-status-text" class="text-ide-muted font-mono text-[11px]">Initializing...</span>
+          </div>
+          <div class="w-full bg-ide-bg rounded-full h-2 overflow-hidden border border-ide-border">
+            <div id="download-bar" class="bg-emerald-500 h-full w-0 transition-all duration-300"></div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="px-6 py-3 border-t border-ide-border bg-ide-accent/40 flex items-center justify-between text-xs text-ide-muted">
+        <span>Click any installed model to activate it immediately</span>
+        <button onclick="closeModelModal()" class="px-3 py-1.5 bg-ide-accent hover:bg-ide-border text-white rounded-lg transition font-medium">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // State
+    let currentMode = 'general';
+    let currentModel = 'llama3.2:latest';
+    let installedModelsList = ['llama3.2:latest'];
+    let messages = [];
+    let isStreaming = false;
+    let abortController = null;
+    let activeReader = null;
+    let numCtx = parseInt(localStorage.getItem('ai_agent_num_ctx') || '8192', 10);
+    let temperature = parseFloat(localStorage.getItem('ai_agent_temperature') || '0.2');
+    let conciseMode = localStorage.getItem('ai_agent_concise') === 'true';
+
+    function initInferenceSettings() {
+      const ctxEl = document.getElementById('setting-num-ctx');
+      const tempEl = document.getElementById('setting-temperature');
+      const conciseEl = document.getElementById('setting-concise');
+      if (ctxEl) ctxEl.value = String(numCtx);
+      if (tempEl) tempEl.value = String(temperature);
+      if (conciseEl) conciseEl.checked = conciseMode;
+      syncSettingsLabels();
+    }
+
+    function syncSettingsLabels() {
+      const tempValEl = document.getElementById('setting-temp-val');
+      const summaryEl = document.getElementById('settings-summary-tag');
+      if (tempValEl) tempValEl.textContent = temperature.toFixed(1);
+      if (summaryEl) {
+        const ctxLabel = numCtx >= 1024 ? `${Math.round(numCtx / 1024)}k` : `${numCtx}`;
+        summaryEl.textContent = `${ctxLabel} ctx • ${temperature.toFixed(1)}T${conciseMode ? ' • Concise' : ''}`;
+      }
+    }
+
+    function updateInferenceSettings() {
+      const ctxEl = document.getElementById('setting-num-ctx');
+      const tempEl = document.getElementById('setting-temperature');
+      const conciseEl = document.getElementById('setting-concise');
+      if (ctxEl) numCtx = parseInt(ctxEl.value, 10) || 8192;
+      if (tempEl) temperature = parseFloat(tempEl.value);
+      if (conciseEl) conciseMode = conciseEl.checked;
+      localStorage.setItem('ai_agent_num_ctx', String(numCtx));
+      localStorage.setItem('ai_agent_temperature', String(temperature));
+      localStorage.setItem('ai_agent_concise', String(conciseMode));
+      syncSettingsLabels();
+    }
+
+    function toggleSettingsPopover(event) {
+      if (event) event.stopPropagation();
+      const popover = document.getElementById('settings-popover');
+      if (popover) {
+        popover.classList.toggle('hidden');
+        if (window.lucide) lucide.createIcons();
+      }
+    }
+
+    function closeSettingsPopover() {
+      const popover = document.getElementById('settings-popover');
+      if (popover) popover.classList.add('hidden');
+    }
+
+    // Initialize Lucide icons
+    if (window.lucide) lucide.createIcons();
+
+    function escapeHtml(text) {
+      if (!text || typeof text !== 'string') return '';
+      return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    // Markdown setup
+    try {
+      if (window.marked) {
+        const customRenderer = new marked.Renderer();
+        customRenderer.code = function(tokenOrCode, language) {
+          let codeText = '';
+          let lang = 'plaintext';
+
+          if (typeof tokenOrCode === 'object' && tokenOrCode !== null) {
+            codeText = tokenOrCode.text || '';
+            lang = tokenOrCode.lang || 'plaintext';
+          } else {
+            codeText = tokenOrCode || '';
+            lang = language || 'plaintext';
+          }
+
+          lang = lang.trim().toLowerCase();
+          let highlighted = escapeHtml(codeText);
+          try {
+            if (window.Prism && Prism.languages[lang]) {
+              highlighted = Prism.highlight(codeText, Prism.languages[lang], lang);
+            }
+          } catch (e) {
+            highlighted = escapeHtml(codeText);
+          }
+
+          const codeId = 'code-' + Math.random().toString(36).substring(2, 9);
+          return `
+            <div class="my-3 rounded-lg overflow-hidden border border-ide-border bg-ide-code shadow-sm">
+              <div class="flex items-center justify-between px-3 py-1.5 bg-ide-surface border-b border-ide-border text-xs text-ide-muted font-mono">
+                <span class="text-emerald-400 font-semibold">${lang}</span>
+                <button onclick="copyCode('${codeId}')" class="flex items-center gap-1 hover:text-white transition px-2 py-0.5 rounded hover:bg-ide-accent">
+                  <i data-lucide="copy" class="w-3 h-3"></i>
+                  <span id="btn-${codeId}">Copy</span>
+                </button>
+              </div>
+              <pre class="prose-code p-3 overflow-x-auto text-xs font-mono"><code id="${codeId}" class="language-${lang}">${highlighted}</code></pre>
+            </div>
+          `;
+        };
+
+        marked.use({
+          renderer: customRenderer,
+          breaks: true,
+          gfm: true
+        });
+      }
+    } catch (e) {
+      console.warn('Failed to configure custom marked renderer:', e);
+    }
+
+    function renderMarkdown(content) {
+      if (!content) return '';
+      try {
+        if (window.marked && typeof marked.parse === 'function') {
+          return marked.parse(content);
+        }
+      } catch (err) {
+        console.error('Marked parse error:', err);
+      }
+      return escapeHtml(content).replace(/\n/g, '<br/>');
+    }
+
+    function copyCode(id) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      navigator.clipboard.writeText(el.innerText).then(() => {
+        const btn = document.getElementById('btn-' + id);
+        if (btn) {
+          btn.textContent = 'Copied!';
+          setTimeout(() => { btn.textContent = 'Copy'; }, 2000);
+        }
+      });
+    }
+
+    // Modal controls
+    function openModelModal() {
+      document.getElementById('model-modal').classList.remove('hidden');
+      renderModelList();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function closeModelModal() {
+      document.getElementById('model-modal').classList.add('hidden');
+    }
+
+    // Select active model
+    function selectModel(modelName) {
+      currentModel = modelName;
+      document.getElementById('active-model-badge').textContent = modelName;
+      document.getElementById('input-model-tag').textContent = modelName;
+      document.getElementById('footer-model-name').textContent = modelName;
+      const heroModel = document.getElementById('hero-model-name');
+      if (heroModel) heroModel.textContent = modelName;
+      
+      renderModelList();
+      closeModelModal();
+    }
+
+    function renderModelList() {
+      const listEl = document.getElementById('installed-models-list');
+      const countEl = document.getElementById('installed-count');
+      if (!listEl) return;
+
+      countEl.textContent = `${installedModelsList.length} ${installedModelsList.length === 1 ? 'model' : 'models'}`;
+      listEl.innerHTML = '';
+
+      installedModelsList.forEach(m => {
+        const isSelected = (m === currentModel);
+        const card = document.createElement('div');
+        card.className = `p-3 rounded-xl border cursor-pointer transition flex items-center justify-between ${
+          isSelected 
+            ? 'border-emerald-500 bg-emerald-500/10' 
+            : 'border-ide-border bg-ide-accent/40 hover:border-ide-muted'
+        }`;
+        card.onclick = () => selectModel(m);
+
+        card.innerHTML = `
+          <div class="flex items-center gap-3">
+            <div class="w-6 h-6 rounded-full flex items-center justify-center ${isSelected ? 'bg-emerald-500 text-black' : 'border border-ide-border text-ide-muted'}">
+              ${isSelected ? '<i data-lucide="check" class="w-3.5 h-3.5 stroke-[3]"></i>' : ''}
+            </div>
+            <div>
+              <div class="font-mono text-xs font-bold text-white flex items-center gap-2">
+                ${escapeHtml(m)}
+                ${isSelected ? '<span class="text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-1.5 py-0.2 rounded font-sans">Active</span>' : ''}
+              </div>
+              <div class="text-[11px] text-ide-muted">Installed locally via Ollama</div>
+            </div>
+          </div>
+          <button class="text-xs px-2.5 py-1 rounded-md font-medium transition ${
+            isSelected ? 'bg-emerald-600 text-white' : 'text-ide-muted hover:text-white hover:bg-ide-accent'
+          }">
+            ${isSelected ? 'Selected' : 'Use Model'}
+          </button>
+        `;
+        listEl.appendChild(card);
+      });
+
+      // Update recommendation buttons if model is already installed
+      ['qwen2.5-coder:7b', 'deepseek-r1:8b', 'llama3.1:8b'].forEach(recModel => {
+        const actionEl = document.getElementById(`action-${recModel}`);
+        if (!actionEl) return;
+        const isInstalled = installedModelsList.some(m => m.includes(recModel.split(':')[0]));
+        const isCurrentlyActive = (currentModel.includes(recModel.split(':')[0]));
+
+        if (isInstalled) {
+          actionEl.innerHTML = `
+            <button onclick="selectModel('${recModel}')" class="px-3 py-1.5 border ${isCurrentlyActive ? 'border-emerald-500 bg-emerald-500/20 text-emerald-300' : 'border-ide-border bg-ide-accent text-white hover:border-emerald-500'} rounded-lg text-xs font-medium flex items-center gap-1.5 transition">
+              <i data-lucide="${isCurrentlyActive ? 'check' : 'corner-down-right'}" class="w-3.5 h-3.5"></i>
+              <span>${isCurrentlyActive ? 'Active' : 'Select'}</span>
+            </button>
+          `;
+        }
+      });
+
+      if (window.lucide) lucide.createIcons();
+    }
+
+    // Download/pull model from Ollama
+    async function pullModel(modelName) {
+      const box = document.getElementById('download-progress-box');
+      const nameEl = document.getElementById('download-model-name');
+      const statusEl = document.getElementById('download-status-text');
+      const bar = document.getElementById('download-bar');
+
+      box.classList.remove('hidden');
+      nameEl.textContent = `Downloading ${modelName}...`;
+      statusEl.textContent = 'Connecting to Ollama...';
+      bar.style.width = '5%';
+
+      try {
+        const res = await fetch('/api/pull', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: modelName })
+        });
+
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop();
+
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (line.startsWith('data: ')) {
+              try {
+                const data = JSON.parse(line.slice(6));
+                if (data.status) {
+                  statusEl.textContent = data.status;
+                }
+                if (data.total && data.completed) {
+                  const percent = Math.round((data.completed / data.total) * 100);
+                  bar.style.width = `${percent}%`;
+                  statusEl.textContent = `${data.status} (${percent}%)`;
+                }
+              } catch (e) {}
+            }
+          }
+        }
+
+        bar.style.width = '100%';
+        statusEl.textContent = 'Success! Model ready.';
+        await checkHealth();
+        selectModel(modelName);
+        setTimeout(() => { box.classList.add('hidden'); }, 3000);
+      } catch (err) {
+        statusEl.textContent = `Error: ${err.message}`;
+        bar.className = 'bg-rose-500 h-full w-full';
+      }
+    }
+
+    function pullCustomModel() {
+      const input = document.getElementById('custom-model-input');
+      const name = input.value.trim();
+      if (!name) return;
+      pullModel(name);
+      input.value = '';
+    }
+
+    // Check backend health & Ollama
+    async function checkHealth() {
+      const dot = document.getElementById('status-dot');
+      const text = document.getElementById('status-text');
+      const alertBanner = document.getElementById('alert-banner');
+      const alertMessage = document.getElementById('alert-message');
+
+      try {
+        const res = await fetch('/api/health');
+        if (!res.ok) throw new Error(`Backend HTTP ${res.status}`);
+        const data = await res.json();
+        const ollama = data.ollama;
+
+        if (ollama && ollama.status === 'connected') {
+          const models = ollama.models || [];
+          installedModelsList = models;
+          dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+          text.textContent = `Ollama Online (${models.length} ${models.length === 1 ? 'model' : 'models'})`;
+          alertBanner.classList.add('hidden');
+
+          // Ensure active model is in list
+          if (models.length > 0 && !models.includes(currentModel)) {
+            currentModel = models[0];
+            selectModel(models[0]);
+          } else {
+            selectModel(currentModel);
+          }
+        } else {
+          dot.className = 'w-2 h-2 rounded-full bg-rose-500';
+          text.textContent = 'Ollama Offline';
+          alertBanner.classList.remove('hidden');
+          alertMessage.innerHTML = `⚠️ Cannot reach Ollama at <code>${ollama?.base_url || 'http://localhost:11434'}</code>. Please run <code class="bg-black/30 px-1.5 py-0.5 rounded font-mono">ollama serve</code> in terminal.`;
+        }
+      } catch (err) {
+        dot.className = 'w-2 h-2 rounded-full bg-rose-500';
+        text.textContent = 'Backend Error';
+        alertBanner.classList.remove('hidden');
+        alertMessage.innerHTML = `⚠️ Cannot reach Python backend: ${err.message}. Make sure <code>./start.sh</code> is running.`;
+      }
+    }
+
+    function setMode(mode) {
+      currentMode = mode;
+      const modes = ['general', 'bug_finder', 'refactor', 'tests', 'explainer'];
+      modes.forEach(m => {
+        const btn = document.getElementById(`mode-${m}`);
+        if (btn) {
+          if (m === mode) {
+            btn.className = 'px-2.5 py-1 rounded-md font-medium transition bg-emerald-600 text-white';
+          } else {
+            btn.className = 'px-2.5 py-1 rounded-md font-medium text-ide-muted hover:text-white transition';
+          }
+        }
+      });
+      const labels = {
+        general: 'Mode: General Software Engineer',
+        bug_finder: 'Mode: Bug & Security Auditor',
+        refactor: 'Mode: Clean Architecture & Refactoring',
+        tests: 'Mode: Unit & Integration Test Specialist',
+        explainer: 'Mode: Code Explainer'
+      };
+      document.getElementById('active-mode-label').textContent = labels[mode] || mode;
+    }
+
+    function toggleCodeDrawer() {
+      const drawer = document.getElementById('code-drawer');
+      drawer.classList.toggle('hidden');
+      updateAttachedIndicator();
+    }
+
+    function updateAttachedIndicator() {
+      const drawerInput = document.getElementById('drawer-code-input');
+      const indicator = document.getElementById('attached-indicator');
+      if (drawerInput && drawerInput.value.trim().length > 0) {
+        indicator.classList.remove('hidden');
+      } else {
+        indicator.classList.add('hidden');
+      }
+    }
+    document.getElementById('drawer-code-input').addEventListener('input', updateAttachedIndicator);
+
+    function renderMessage(role, content, msgId) {
+      const container = document.getElementById('chat-container');
+      const welcome = document.getElementById('welcome-banner');
+      if (welcome) welcome.remove();
+
+      const isUser = role === 'user';
+      const msgDiv = document.createElement('div');
+      msgDiv.id = msgId || ('msg-' + Math.random().toString(36).substring(2, 9));
+      msgDiv.className = `flex gap-3 max-w-4xl ${isUser ? 'ml-auto justify-end' : 'mr-auto justify-start'}`;
+
+      if (isUser) {
+        msgDiv.innerHTML = `
+          <div class="bg-ide-accent border border-ide-border rounded-2xl rounded-tr-sm px-4 py-3 max-w-2xl text-white text-sm whitespace-pre-wrap shadow">
+            ${escapeHtml(content)}
+          </div>
+          <div class="w-7 h-7 rounded-full bg-emerald-600/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center shrink-0 text-xs font-bold">
+            U
+          </div>
+        `;
+      } else {
+        msgDiv.innerHTML = `
+          <div class="w-7 h-7 rounded-full bg-blue-500/20 border border-blue-500/40 text-blue-400 flex items-center justify-center shrink-0 text-xs">
+            <i data-lucide="bot" class="w-3.5 h-3.5"></i>
+          </div>
+          <div class="bg-ide-surface border border-ide-border rounded-2xl rounded-tl-sm px-4 py-3 max-w-3xl text-sm prose-content overflow-hidden shadow">
+            <div class="assistant-content">${renderMarkdown(content)}</div>
+          </div>
+        `;
+      }
+
+      container.appendChild(msgDiv);
+      if (window.lucide) lucide.createIcons();
+      container.scrollTop = container.scrollHeight;
+      return msgDiv;
+    }
+
+    async function handleSendMessage(event) {
+      if (event) event.preventDefault();
+      if (isStreaming) return;
+
+      const input = document.getElementById('prompt-input');
+      const drawerCode = document.getElementById('drawer-code-input').value.trim();
+      const codeLang = document.getElementById('code-lang').value;
+
+      let promptText = input.value.trim();
+      if (!promptText && !drawerCode) return;
+
+      let fullUserContent = promptText;
+      if (drawerCode) {
+        fullUserContent += `\n\n\`\`\`${codeLang}\n${drawerCode}\n\`\`\``;
+        document.getElementById('drawer-code-input').value = '';
+        document.getElementById('code-drawer').classList.add('hidden');
+        updateAttachedIndicator();
+      }
+
+      input.value = '';
+      messages.push({ role: 'user', content: fullUserContent });
+      renderMessage('user', fullUserContent);
+
+      // Create assistant message placeholder
+      const botMsgId = 'bot-' + Date.now();
+      const container = document.getElementById('chat-container');
+      const msgDiv = document.createElement('div');
+      msgDiv.id = botMsgId;
+      msgDiv.className = 'flex gap-3 max-w-4xl mr-auto justify-start';
+      msgDiv.innerHTML = `
+        <div class="w-7 h-7 rounded-full bg-blue-500/20 border border-blue-500/40 text-blue-400 flex items-center justify-center shrink-0 text-xs">
+          <i data-lucide="bot" class="w-3.5 h-3.5"></i>
+        </div>
+        <div class="bg-ide-surface border border-ide-border rounded-2xl rounded-tl-sm px-4 py-3 max-w-3xl text-sm prose-content overflow-hidden shadow">
+          <div class="assistant-content typing-cursor text-ide-muted italic">Connecting to ${escapeHtml(currentModel)}...</div>
+          <div class="msg-telemetry hidden mt-2.5 pt-2 border-t border-ide-border/60 text-[11px] font-mono text-ide-muted flex items-center gap-2"></div>
+        </div>
+      `;
+      container.appendChild(msgDiv);
+      if (window.lucide) lucide.createIcons();
+      container.scrollTop = container.scrollHeight;
+
+      const contentEl = msgDiv.querySelector('.assistant-content');
+      const telemetryEl = msgDiv.querySelector('.msg-telemetry');
+
+      // Start streaming
+      setStreamingUI(true);
+      abortController = new AbortController();
+      let streamedText = '';
+      const streamStartTime = performance.now();
+      let firstTokenTime = null;
+      let finalTelemetry = null;
+
+      try {
+        const response = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: currentModel,
+            messages: messages,
+            mode: currentMode,
+            temperature: temperature,
+            num_ctx: numCtx,
+            concise: conciseMode
+          }),
+          signal: abortController.signal
+        });
+
+        if (!response.ok) {
+          const errText = await response.text();
+          throw new Error(`HTTP ${response.status}: ${errText}`);
+        }
+
+        const reader = response.body.getReader();
+        activeReader = reader;
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop(); // keep partial
+
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (line.startsWith('data: ')) {
+              try {
+                const jsonStr = line.slice(6);
+                const data = JSON.parse(jsonStr);
+
+                if (data.error) {
+                  streamedText += `\n\n> ⚠️ **Error:** ${data.error}`;
+                  contentEl.classList.remove('italic', 'text-ide-muted');
+                  contentEl.innerHTML = renderMarkdown(streamedText);
+                  break;
+                }
+
+                if (data.content !== undefined) {
+                  if (data.content && firstTokenTime === null) {
+                    firstTokenTime = performance.now();
+                  }
+                  if (streamedText === '') {
+                    contentEl.classList.remove('italic', 'text-ide-muted');
+                  }
+                  streamedText += data.content;
+                  contentEl.innerHTML = renderMarkdown(streamedText);
+                  if (window.lucide) lucide.createIcons();
+                  container.scrollTop = container.scrollHeight;
+                }
+
+                if (data.done) {
+                  finalTelemetry = data;
+                }
+              } catch (parseErr) {
+                console.debug('JSON parse wait chunk:', parseErr);
+              }
+            }
+          }
+        }
+
+        contentEl.classList.remove('typing-cursor');
+        if (!streamedText) {
+          contentEl.innerHTML = `<em>(No output received from model '${escapeHtml(currentModel)}'. Ensure model is downloaded: <code>ollama run ${escapeHtml(currentModel)}</code>)</em>`;
+        } else {
+          messages.push({ role: 'assistant', content: streamedText });
+          renderTelemetryBadge(telemetryEl, finalTelemetry, streamStartTime, firstTokenTime);
+        }
+      } catch (err) {
+        contentEl.classList.remove('typing-cursor', 'italic', 'text-ide-muted');
+        if (err.name === 'AbortError') {
+          streamedText += '\n\n*(Generation stopped by user)*';
+          if (streamedText.trim()) {
+            renderTelemetryBadge(telemetryEl, null, streamStartTime, firstTokenTime, true);
+          }
+        } else {
+          streamedText += `\n\n> ⚠️ **Error connecting to assistant:** ${err.message}\n>\n> **Tips to fix:**\n> 1. Make sure Ollama is running in terminal: \`ollama serve\`\n> 2. Select an installed model from the **Models** button in the top bar.`;
+        }
+        contentEl.innerHTML = renderMarkdown(streamedText);
+      } finally {
+        setStreamingUI(false);
+        activeReader = null;
+        abortController = null;
+        if (window.lucide) lucide.createIcons();
+      }
+    }
+
+    function renderTelemetryBadge(el, telemetry, startTime, firstTokenTime, aborted = false) {
+      if (!el) return;
+      const wallSec = ((performance.now() - startTime) / 1000).toFixed(2);
+      const ttftSec = firstTokenTime ? ((firstTokenTime - startTime) / 1000).toFixed(2) : null;
+      const parts = [];
+
+      if (telemetry && telemetry.tokens_per_sec) {
+        parts.push(`<span class="text-emerald-400 font-semibold">⚡ ${telemetry.tokens_per_sec} tok/s</span>`);
+      }
+      if (telemetry && telemetry.eval_count) {
+        parts.push(`<span>${telemetry.eval_count} tokens</span>`);
+      }
+      const dur = (telemetry && telemetry.duration_sec) ? telemetry.duration_sec : wallSec;
+      parts.push(`<span>${dur}s</span>`);
+      if (ttftSec !== null) {
+        parts.push(`<span>TTFT ${ttftSec}s</span>`);
+      }
+      if (aborted) {
+        parts.push(`<span class="text-rose-400">Stopped</span>`);
+      }
+
+      if (parts.length > 0) {
+        el.innerHTML = parts.join('<span class="text-ide-border">•</span>');
+        el.classList.remove('hidden');
+      }
+    }
+
+    function stopStreaming() {
+      if (activeReader) {
+        activeReader.cancel().catch(() => {});
+      }
+      if (abortController) {
+        abortController.abort();
+      }
+    }
+
+    function setStreamingUI(streaming) {
+      isStreaming = streaming;
+      const sendBtn = document.getElementById('send-btn');
+      const stopBtn = document.getElementById('stop-btn');
+      if (streaming) {
+        sendBtn.classList.add('hidden');
+        stopBtn.classList.remove('hidden');
+        stopBtn.classList.add('flex');
+      } else {
+        stopBtn.classList.add('hidden');
+        stopBtn.classList.remove('flex');
+        sendBtn.classList.remove('hidden');
+      }
+    }
+
+    function triggerQuickAction(action) {
+      const prompts = {
+        review: "Please review this code for bugs, edge cases, and improvements:",
+        test: "Please generate comprehensive unit tests for this code:",
+        optimize: "Please refactor and optimize this code for performance and clarity:",
+        explain: "Please explain the architecture and step-by-step logic of this code:"
+      };
+      setMode(action === 'test' ? 'tests' : action === 'optimize' ? 'refactor' : action === 'explain' ? 'explainer' : 'bug_finder');
+      document.getElementById('prompt-input').value = prompts[action] || '';
+      const drawer = document.getElementById('code-drawer');
+      if (drawer.classList.contains('hidden')) {
+        toggleCodeDrawer();
+      }
+      document.getElementById('drawer-code-input').focus();
+    }
+
+    function clearChat() {
+      messages = [];
+      const container = document.getElementById('chat-container');
+      container.innerHTML = `
+        <div id="welcome-banner" class="border border-ide-border bg-ide-surface/80 rounded-xl p-6 text-center space-y-4 my-8">
+          <div class="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 mx-auto flex items-center justify-center">
+            <i data-lucide="sparkles" class="w-6 h-6"></i>
+          </div>
+          <div>
+            <h2 class="text-lg font-bold text-white">Your Local AI Coding Assistant</h2>
+            <p class="text-sm text-ide-muted max-w-lg mx-auto mt-1">
+              Running 100% privately on your machine via Ollama. Current model: <span class="text-emerald-400 font-mono font-semibold" id="hero-model-name">${escapeHtml(currentModel)}</span>
+            </p>
+          </div>
+          <div class="bg-ide-accent/70 border border-ide-border rounded-lg p-3 max-w-xl mx-auto text-xs flex items-center justify-between">
+            <div class="flex items-center gap-2 text-left">
+              <i data-lucide="cpu" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+              <div>
+                <div class="font-semibold text-white">Want better coding results?</div>
+                <div class="text-[11px] text-ide-muted">Switch models or install Qwen 2.5 Coder in 1 click</div>
+              </div>
+            </div>
+            <button onclick="openModelModal()" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded font-medium text-xs transition">
+              Choose Model
+            </button>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 max-w-3xl mx-auto pt-2 text-left">
+            <button onclick="triggerQuickAction('review')" class="p-3 rounded-lg bg-ide-accent border border-ide-border hover:border-emerald-500/50 hover:bg-emerald-500/5 transition text-left group">
+              <i data-lucide="search-code" class="w-4 h-4 text-emerald-400 mb-1.5"></i>
+              <div class="text-xs font-semibold text-white group-hover:text-emerald-300">Code Review</div>
+              <div class="text-[11px] text-ide-muted">Audit code for issues</div>
+            </button>
+            <button onclick="triggerQuickAction('test')" class="p-3 rounded-lg bg-ide-accent border border-ide-border hover:border-emerald-500/50 hover:bg-emerald-500/5 transition text-left group">
+              <i data-lucide="check-check" class="w-4 h-4 text-blue-400 mb-1.5"></i>
+              <div class="text-xs font-semibold text-white group-hover:text-blue-300">Generate Tests</div>
+              <div class="text-[11px] text-ide-muted">Unit & edge case tests</div>
+            </button>
+            <button onclick="triggerQuickAction('optimize')" class="p-3 rounded-lg bg-ide-accent border border-ide-border hover:border-emerald-500/50 hover:bg-emerald-500/5 transition text-left group">
+              <i data-lucide="zap" class="w-4 h-4 text-amber-400 mb-1.5"></i>
+              <div class="text-xs font-semibold text-white group-hover:text-amber-300">Optimize / Refactor</div>
+              <div class="text-[11px] text-ide-muted">Clean code & performance</div>
+            </button>
+            <button onclick="triggerQuickAction('explain')" class="p-3 rounded-lg bg-ide-accent border border-ide-border hover:border-emerald-500/50 hover:bg-emerald-500/5 transition text-left group">
+              <i data-lucide="book-open" class="w-4 h-4 text-purple-400 mb-1.5"></i>
+              <div class="text-xs font-semibold text-white group-hover:text-purple-300">Explain Logic</div>
+              <div class="text-[11px] text-ide-muted">Step-by-step breakdown</div>
+            </button>
+          </div>
+        </div>
+      `;
+      if (window.lucide) lucide.createIcons();
+    }
+
+    // Keyboard shortcut: Enter to submit, Shift+Enter for newline
+    document.getElementById('prompt-input').addEventListener('keydown', function(e) {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        handleSendMessage();
+      }
+    });
+
+    // Close modal or popover on Escape key / outside click
+    document.addEventListener('keydown', function(e) {
+      if (e.key === 'Escape') {
+        closeModelModal();
+        closeSettingsPopover();
+      }
+    });
+    document.addEventListener('click', function(e) {
+      const popover = document.getElementById('settings-popover');
+      const toggleBtn = document.getElementById('settings-toggle-btn');
+      if (popover && !popover.classList.contains('hidden')) {
+        if (!popover.contains(e.target) && toggleBtn && !toggleBtn.contains(e.target)) {
+          closeSettingsPopover();
+        }
+      }
+    });
+
+    // Initial setup & health check
+    initInferenceSettings();
+    checkHealth();
+    setInterval(checkHealth, 10000);
+  </script>
+</body>
+</html>
